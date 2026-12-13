@@ -611,6 +611,45 @@ describe("fetchSuppressions", () => {
     });
   });
 
+  it("reads with MAILGUN_SUPPRESSIONS_API_KEY when it is set, and still sends with MAILGUN_API_KEY", async () => {
+    const auth = (key: string) => `Basic ${btoa(`api:${key}`)}`;
+    const seen: Record<string, string | null> = {};
+    const real = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      const path = url.includes("/bounces") ? "bounces" : url.includes("/complaints") ? "complaints" : url.endsWith("/messages") ? "messages" : null;
+      if (path) seen[path] = new Headers(init?.headers).get("Authorization");
+      return real(input, init);
+    });
+    const withReadKey = { ...env, MAILGUN_SUPPRESSIONS_API_KEY: "read-key" };
+    await fetchSuppressions(withReadKey);
+    expect(seen).toEqual({ bounces: auth("read-key"), complaints: auth("read-key") });
+
+    await fetchSuppressions(env);
+    expect(seen).toEqual({ bounces: auth("test-key"), complaints: auth("test-key") });
+
+    await addSubscribers(1, "a");
+    await publishNewPost();
+    await tick(withReadKey, NOW);
+    expect(seen.messages).toBe(auth("test-key"));
+  });
+
+  it("names the likely cause when the sending key is refused on the lists", async () => {
+    suppressionReply = () => new Response("Forbidden", { status: 401 });
+    const { failures } = await fetchSuppressions(env);
+    expect(failures).toEqual([
+      "bounces HTTP 401",
+      "complaints HTTP 401",
+      "MAILGUN_API_KEY can't read suppressions (a domain sending key only sends); set MAILGUN_SUPPRESSIONS_API_KEY",
+    ]);
+    // With a read key already set, a refusal is that key's problem: point at it, not at setting it.
+    expect((await fetchSuppressions({ ...env, MAILGUN_SUPPRESSIONS_API_KEY: "read-key" })).failures).toEqual([
+      "bounces HTTP 401",
+      "complaints HTTP 401",
+      "MAILGUN_SUPPRESSIONS_API_KEY was refused; it needs an account API key with the Support role or above",
+    ]);
+  });
+
   it("skips items whose address isn't a string, and fails on a malformed page", async () => {
     // A well-behaved API shouldn't do either, but one bad item must not kill the whole phase.
     suppressionReply = (list) =>

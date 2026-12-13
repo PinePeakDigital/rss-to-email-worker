@@ -20,7 +20,8 @@
       "migrations_dir": "migrations"
     }
   ],
-  // Secrets (`npx wrangler secret put`): MAILGUN_API_KEY, TURNSTILE_SECRET.
+  // Secrets (`npx wrangler secret put`): MAILGUN_API_KEY, TURNSTILE_SECRET, and MAILGUN_SUPPRESSIONS_API_KEY
+  // when MAILGUN_API_KEY is a domain sending key (it can't read the bounce and complaint lists).
   "vars": {
     "FEED_URL": "https://nathanarthur.com/rss.xml",
     "PUBLIC_URL": "https://mail.nathanarthur.com",
