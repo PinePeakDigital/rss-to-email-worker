@@ -25,7 +25,7 @@ You need a Cloudflare account, a Mailgun account with a verified sending domain 
 
 1. `npm install`.
 2. Replace the `vars` and `routes` in `wrangler.jsonc` with your own — the committed values are the ones this repo deploys for Narthur Online. Set: the feed URL, the Worker's public URL, the site name and URL, the From address, the admin email, the Mailgun domain, and your Sentry DSN (empty turns Sentry off). Use `https://api.eu.mailgun.net` for EU-region Mailgun. Start `BATCH_SIZE` at 1 on a new sending domain. (`wrangler.*.jsonc` is gitignored if you want an uncommitted override to pass as `-c`.)
-3. Set the secrets: `npx wrangler secret put MAILGUN_API_KEY` and `npx wrangler secret put TURNSTILE_SECRET`.
+3. Set the secrets: `npx wrangler secret put MAILGUN_API_KEY` and `npx wrangler secret put TURNSTILE_SECRET`. If `MAILGUN_API_KEY` is a domain sending key, which can only send, also set `MAILGUN_SUPPRESSIONS_API_KEY` to an account API key that can read the bounce and complaint lists (Support is the narrowest role that can); without it every tick reports `HTTP 401` on those lists, though sending is unaffected.
 4. `npm run deploy`, then `npm run db:migrate`. The first deploy creates the D1 database. Wrangler may offer to write its ID into `wrangler.jsonc`; discard that change, since later deploys don't need it. The Worker's first cron tick fails until the migration has run, and the next tick picks up from there.
 5. **Wait for the first cron tick,** or trigger it from the dashboard, before publishing anything new. It records the current feed as already sent.
 

@@ -10,6 +10,9 @@ export interface Env {
   ADMIN_EMAIL: string;
   MAILGUN_DOMAIN: string;
   MAILGUN_API_KEY: string;
+  // Reads the bounce and complaint lists. A domain sending key can only send, so these reads need
+  // an account API key; Support is the narrowest role that can read them. Unset: MAILGUN_API_KEY.
+  MAILGUN_SUPPRESSIONS_API_KEY?: string;
   MAILGUN_API_BASE?: string;
   TURNSTILE_SECRET: string;
   SENTRY_DSN?: string; // absent in tests and local dev: the SDK goes inert
@@ -415,12 +418,12 @@ function mailgunBase(env: Env): string {
   return `${env.MAILGUN_API_BASE || "https://api.mailgun.net"}/v3/${env.MAILGUN_DOMAIN}`;
 }
 
-function mailgunAuth(env: Env): HeadersInit {
-  return { Authorization: `Basic ${btoa(`api:${env.MAILGUN_API_KEY}`)}` };
+function mailgunAuth(key: string): HeadersInit {
+  return { Authorization: `Basic ${btoa(`api:${key}`)}` };
 }
 
 export function mailgun(env: Env, form: FormData): Promise<Response> {
-  return fetch(`${mailgunBase(env)}/messages`, { method: "POST", headers: mailgunAuth(env), body: form });
+  return fetch(`${mailgunBase(env)}/messages`, { method: "POST", headers: mailgunAuth(env.MAILGUN_API_KEY), body: form });
 }
 
 /**
@@ -436,6 +439,8 @@ export function mailgun(env: Env, form: FormData): Promise<Response> {
 export async function fetchSuppressions(env: Env): Promise<{ entries: Suppression[]; failures: string[] }> {
   const found: Suppression[] = [];
   const failures: string[] = [];
+  const headers = mailgunAuth(env.MAILGUN_SUPPRESSIONS_API_KEY || env.MAILGUN_API_KEY);
+  let refused = false;
   // Mailgun's unsubscribes list is deliberately not read: this Worker uses its own tokenized
   // unsubscribe links, not Mailgun's tracking, so that list should stay empty.
   for (const [list, reason] of [
@@ -444,7 +449,7 @@ export async function fetchSuppressions(env: Env): Promise<{ entries: Suppressio
   ] as const) {
     let url = `${mailgunBase(env)}/${list}?limit=${SUPPRESSION_PAGE_SIZE}`;
     for (let page = 0; page < SUPPRESSION_PAGES; page++) {
-      const res = await fetch(url, { headers: mailgunAuth(env) }).catch((e) => {
+      const res = await fetch(url, { headers }).catch((e) => {
         console.error(`could not read Mailgun ${list}:`, e);
         return null;
       });
@@ -455,6 +460,7 @@ export async function fetchSuppressions(env: Env): Promise<{ entries: Suppressio
       if (!res.ok) {
         console.error(`could not read Mailgun ${list}: HTTP ${res.status}`);
         failures.push(`${list} HTTP ${res.status}`);
+        if (res.status === 401 || res.status === 403) refused = true;
         break;
       }
       const body = (await res.json().catch(() => null)) as { items?: { address?: string }[]; paging?: { next?: string } } | null;
@@ -477,6 +483,11 @@ export async function fetchSuppressions(env: Env): Promise<{ entries: Suppressio
       url = body.paging.next;
       if (page === SUPPRESSION_PAGES - 1) console.error(`Mailgun ${list} is longer than ${SUPPRESSION_PAGES} pages; the rest was not read`);
     }
+  }
+  // The key sends fine but can't read: almost always a domain sending key. Say what to do about it,
+  // since a bare 401 every hour reads like a revoked key and sending is in fact unaffected.
+  if (refused && !env.MAILGUN_SUPPRESSIONS_API_KEY) {
+    failures.push("MAILGUN_API_KEY can't read suppressions (a domain sending key only sends); set MAILGUN_SUPPRESSIONS_API_KEY");
   }
   // Failures are returned rather than thrown so the caller can apply what was read before
   // reporting them — one unreadable list should not discard the other.
