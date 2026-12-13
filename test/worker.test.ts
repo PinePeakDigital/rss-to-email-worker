@@ -642,10 +642,11 @@ describe("fetchSuppressions", () => {
       "complaints HTTP 401",
       "MAILGUN_API_KEY can't read suppressions (a domain sending key only sends); set MAILGUN_SUPPRESSIONS_API_KEY",
     ]);
-    // With a read key already set, a refusal is that key's problem: no advice to set it.
+    // With a read key already set, a refusal is that key's problem: point at it, not at setting it.
     expect((await fetchSuppressions({ ...env, MAILGUN_SUPPRESSIONS_API_KEY: "read-key" })).failures).toEqual([
       "bounces HTTP 401",
       "complaints HTTP 401",
+      "MAILGUN_SUPPRESSIONS_API_KEY was refused; it needs an account API key with the Support role or above",
     ]);
   });
 

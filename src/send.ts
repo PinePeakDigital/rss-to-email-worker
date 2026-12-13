@@ -484,10 +484,13 @@ export async function fetchSuppressions(env: Env): Promise<{ entries: Suppressio
       if (page === SUPPRESSION_PAGES - 1) console.error(`Mailgun ${list} is longer than ${SUPPRESSION_PAGES} pages; the rest was not read`);
     }
   }
-  // The key sends fine but can't read: almost always a domain sending key. Say what to do about it,
-  // since a bare 401 every hour reads like a revoked key and sending is in fact unaffected.
+  // Refused on the lists while sending works: almost always a domain sending key. Say what to do
+  // about it, since a bare 401 every hour reads like a revoked key and sending is in fact unaffected.
   if (refused && !env.MAILGUN_SUPPRESSIONS_API_KEY) {
     failures.push("MAILGUN_API_KEY can't read suppressions (a domain sending key only sends); set MAILGUN_SUPPRESSIONS_API_KEY");
+  } else if (refused) {
+    // Otherwise identical to the message before the read key existed, which hides that it is in use.
+    failures.push("MAILGUN_SUPPRESSIONS_API_KEY was refused; it needs an account API key with the Support role or above");
   }
   // Failures are returned rather than thrown so the caller can apply what was read before
   // reporting them — one unreadable list should not discard the other.
